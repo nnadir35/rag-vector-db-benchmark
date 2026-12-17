@@ -5,47 +5,41 @@
 [![Strict Type Checking](https://img.shields.io/badge/mypy-strict-green)](http://mypy-lang.org/)
 [![Code Style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-> 🚀 **[Quick Start: Explore the Interactive Demo Notebook here (`notebooks/example_evaluation.ipynb`)](notebooks/example_evaluation.ipynb)**
-> **Let your business ask questions to its own data — and measure exactly how well it works.**
+Compare vector search backends on the same questions and documents. Measure how quickly each index returns candidates, then check whether those candidates contain the relevant passages using Recall@k, nDCG and MRR.
 
-This framework benchmarks end-to-end RAG (Retrieval-Augmented Generation) pipelines: how accurately an AI system retrieves relevant documents and generates correct answers from a company's internal knowledge base.
+[Example notebook](notebooks/example_evaluation.ipynb) · [Architecture](ARCHITECTURE.md) · [Experiment files](experiments/results/)
 
-## Real Benchmark Results (SQuAD v2 · 100 queries, top_k=10, real Docker services)
+## How fast is vector search?
 
-Retrieval quality (MRR / nDCG / Recall) is **identical across all 6 databases** at
-this scale — with ~100 documents every DB does an effectively-exact nearest-neighbor
-search, so quality differences don't show up yet (they emerge at larger scale once
-approximate indexing kicks in, see below). What differs is speed:
+**SQuAD v2 · 20,000 documents · 41,058 chunks · 500 fixed queries · top 10 · 3 repeats**
 
-| DB | MRR | nDCG@10 | Recall@10 | Retrieval latency |
-| --- | --- | --- | --- | --- |
-| FAISS | 0.7335 | 0.7827 | 0.93 | **18 ms** |
-| ElasticSearch | 0.7335 | 0.7827 | 0.93 | 25 ms |
-| Milvus | 0.7335 | 0.7827 | 0.93 | 30 ms |
-| ChromaDB | 0.7335 | 0.7827 | 0.93 | 32 ms |
-| Qdrant | 0.7335 | 0.7827 | 0.93 | 32 ms |
-| Weaviate | 0.7335 | 0.7827 | 0.93 | 54 ms |
+Qdrant recorded the lowest search-only p95 in this run at **4.51 ms**. Query embedding alone averaged **14.69 ms**, so search time tells only part of the story.
 
-*Quality metrics (MRR/nDCG/Recall) from `experiments/results/official_baseline_<db>_100q_topk10_*.json`
-(100 queries against the SQuAD v2 validation split). Latency figures from the ~100-document
-scale run `experiments/results/official_scale_100docs_6db_GPU_realserver_20260716_150826.json`
-— a separate run at comparable scale, since the baseline files don't record per-query timing.*
+| Backend | Search p95 (ms) ↓ | Relative time |
+| :--- | ---: | :--- |
+| Qdrant | 4.51 | 🟦🟦🟦🟦🟦 |
+| ChromaDB | 5.43 | 🟦🟦🟦🟦🟦🟦 |
+| Weaviate | 5.79 | 🟦🟦🟦🟦🟦🟦 |
+| Milvus | 7.07 | 🟦🟦🟦🟦🟦🟦🟦🟦 |
+| Elasticsearch | 9.09 | 🟦🟦🟦🟦🟦🟦🟦🟦🟦🟦 |
 
-### At 1000 documents
+Each square represents about 0.91 ms. The 95th percentile describes the slower end of the query distribution. Results depend on the hardware, index settings and workload. This run covers five backends and excludes FAISS.
 
-| DB | Retrieval latency | Recall@10 |
-| --- | --- | --- |
-| Weaviate | 17 ms | 0.83 |
-| FAISS | 17 ms | 0.83 |
-| Milvus | 18 ms | 0.83 |
-| ElasticSearch | 23 ms | 0.83 |
-| ChromaDB | 28 ms | 0.83 |
-| Qdrant | 32 ms | 0.83 |
+[Inspect the original JSON](experiments/results/official_scale_V3_20000docs_5db_topk10_20260803_065526.json)
 
-*Source: `experiments/results/official_scale_1000docs_6db_GPU_realserver_20260716_151645.json`.
-Milvus here is the real Docker server, not Milvus Lite — its earlier ~340 ms-class numbers
-in older runs came from `in_memory: true` (embedded Milvus Lite), not the production engine;
-see [`in_memory` semantics](#retrieverin_memory--read-this-before-comparing-dbs) below.*
+## How the benchmark works
+
+```mermaid
+flowchart TD
+  A[SQuAD passages] --> B[Chunk and embed]
+  B --> C[Vector index]
+  D[Fixed queries] --> E[Query embeddings]
+  E --> F[Top-k search]
+  C --> F
+  F --> G[Latency and throughput]
+  F --> H[Retrieval quality]
+  I[Relevance labels] --> H
+```
 
 ## What This Enables
 
